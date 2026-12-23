@@ -395,7 +395,6 @@ impl RegexBuilder {
             include_nl: bool,
             options: &JsonQuoteOptions,
         ) -> ExprRef {
-
             let upref = exprset.mk_literal("u00");
             let backslash = exprset.mk_byte(b'\\');
             let single_quote = exprset.mk_byte_set(&single_quote_byteset(include_nl, options));
@@ -424,6 +423,7 @@ impl RegexBuilder {
             exprset: &mut ExprSet,
             bs: Vec<u32>,
             options: &JsonQuoteOptions,
+            slash_allowed: bool,
         ) -> ExprRef {
             let upref = exprset.mk_literal("u00");
             let backslash = exprset.mk_byte(b'\\');
@@ -476,10 +476,8 @@ impl RegexBuilder {
             }
             // RFC 8259 §7 also allows `\/` as a spelling of `/`;
             // admit it when the caller opted in via allowed_escapes.
-            if byteset_contains(&bs_without_ctrl, b'/' as usize) {
-                if options.is_allowed(b'/') {
-                    alts.push(exprset.mk_literal("\\/"));
-                }
+            if slash_allowed && byteset_contains(&bs_without_ctrl, b'/' as usize) {
+                alts.push(exprset.mk_literal("\\/"));
             }
             if byteset_contains(&bs_without_ctrl, 0x7F) {
                 if options.is_allowed(b'u') {
@@ -530,7 +528,7 @@ impl RegexBuilder {
                             || (slash_allowed && byteset_contains(bs, b'/' as usize))
                         {
                             let bs = bs.to_vec();
-                            quote_byteset(exprset, bs, options)
+                            quote_byteset(exprset, bs, options, slash_allowed)
                         } else {
                             // no need to quote
                             e
@@ -538,7 +536,7 @@ impl RegexBuilder {
                     }
                     Expr::Byte(b) => {
                         if byte_needs_quote(b, slash_allowed) {
-                            quote_byteset(exprset, byteset_from_range(b, b), options)
+                            quote_byteset(exprset, byteset_from_range(b, b), options, slash_allowed)
                         } else {
                             // no need to quote
                             e
@@ -551,7 +549,9 @@ impl RegexBuilder {
                             let bytes = bytes.to_vec();
                             while idx < bytes.len() {
                                 let idx0 = idx;
-                                while idx < bytes.len() && !byte_needs_quote(bytes[idx], slash_allowed) {
+                                while idx < bytes.len()
+                                    && !byte_needs_quote(bytes[idx], slash_allowed)
+                                {
                                     idx += 1;
                                 }
                                 let slice = &bytes[idx0..idx];
@@ -560,8 +560,12 @@ impl RegexBuilder {
                                 }
                                 if idx < bytes.len() {
                                     let b = bytes[idx];
-                                    let q =
-                                        quote_byteset(exprset, byteset_from_range(b, b), options);
+                                    let q = quote_byteset(
+                                        exprset,
+                                        byteset_from_range(b, b),
+                                        options,
+                                        slash_allowed,
+                                    );
                                     ConcatElement::Expr(q).push_owned_to(&mut acc);
                                     idx += 1;
                                 }
